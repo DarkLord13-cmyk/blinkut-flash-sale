@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: blinkut-config
+data:
+{{- range $k, $v := .Values.env }}
+  {{ $k }}: {{ $v | quote }}
+{{- end }}
+  CATALOG_URL: "http://catalog:3001"
+  INVENTORY_URL: "http://inventory:3002"
+  CHECKOUT_URL: "http://checkout:3003"
+  NOTIFICATION_URL: "http://notification:3004"
+  MOCK_PAYMENT_URL: "http://mock-payment:3005"
+  AI_OPS_URL: "http://ai-ops:3006"
+  GATEWAY_URL: "http://gateway:3000"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: blinkut-secrets
+type: Opaque
+stringData:
+  DATABASE_URL: {{ .Values.secrets.databaseUrl | quote }}
+  REDIS_URL: {{ .Values.secrets.redisUrl | quote }}
+  JWT_SECRET: {{ .Values.secrets.jwtSecret | quote }}
+  SERVICE_AUTH_SECRET: {{ .Values.secrets.serviceAuthSecret | quote }}
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: blinkut-gateway-ingress
+spec:
+  rules:
+    - host: {{ .Values.ingress.host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 3000
+{{- end }}

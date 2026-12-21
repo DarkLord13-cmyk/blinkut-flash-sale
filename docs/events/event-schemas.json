@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Blinkut Flash Sale Event Schemas",
+  "version": "1.0",
+  "stream": "blinkut:events",
+  "partitioning": "partition_key = product_id (preserves strict FIFO ordering per product)",
+  "$defs": {
+    "EventEnvelope": {
+      "type": "object",
+      "required": ["event_id", "schema_version", "event_type", "partition_key", "correlation_id", "source", "occurred_at", "payload"],
+      "properties": {
+        "event_id": { "type": "string", "format": "uuid" },
+        "schema_version": { "type": "string", "const": "1.0" },
+        "event_type": { "type": "string" },
+        "partition_key": { "type": "string", "description": "product_id for per-product ordering" },
+        "store_id": { "type": "string" },
+        "product_id": { "type": "string" },
+        "product_seq": { "type": "integer", "minimum": 0 },
+        "correlation_id": { "type": "string" },
+        "source": { "type": "string" },
+        "occurred_at": { "type": "string", "format": "date-time" },
+        "payload": { "type": "object" }
+      }
+    },
+    "inventory.seeded": {
+      "description": "Emitted atomically via outbox when stock is initialized or reset for a store/product.",
+      "type": "object",
+      "required": ["store_id", "product_id", "total_stock", "available", "reserved", "sold", "product_seq"],
+      "properties": {
+        "store_id": { "type": "string" },
+        "product_id": { "type": "string" },
+        "name": { "type": "string" },
+        "price_paise": { "type": "integer" },
+        "total_stock": { "type": "integer" },
+        "available": { "type": "integer" },
+        "reserved": { "type": "integer" },
+        "sold": { "type": "integer" },
+        "product_seq": { "type": "integer" }
+      }
+    },
+    "inventory.reserved": {
+      "description": "Emitted when stock is atomically moved from available to reserved with a TTL.",
+      "type": "object",
+      "required": ["reservation_id", "store_id", "product_id", "qty", "available", "reserved", "sold", "product_seq", "expires_at"],
+      "properties": {
+        "reservation_id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "store_id": { "type": "string" },
+        "product_id": { "type": "string" },
+        "qty": { "type": "integer" },
+        "available": { "type": "integer" },
+        "reserved": { "type": "integer" },
+        "sold": { "type": "integer" },
+        "product_seq": { "type": "integer" },
+        "expires_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "inventory.confirmed": {
+      "description": "Emitted when payment succeeds and reserved stock permanently transitions to sold.",
+      "type": "object",
+      "required": ["reservation_id", "store_id", "product_id", "qty", "available", "reserved", "sold", "product_seq"],
+      "properties": {
+        "reservation_id": { "type": "string" },
+        "store_id": { "type": "string" },
+        "product_id": { "type": "string" },
+        "qty": { "type": "integer" },
+        "available": { "type": "integer" },
+        "reserved": { "type": "integer" },
+        "sold": { "type": "integer" },
+        "product_seq": { "type": "integer" }
+      }
+    },
+    "inventory.released": {
+      "description": "Emitted on compensation (payment failed/timeout) or reservation TTL expiration.",
+      "type": "object",
+      "required": ["reservation_id", "store_id", "product_id", "qty", "reason", "available", "reserved", "sold", "product_seq"],
+      "properties": {
+        "reservation_id": { "type": "string" },
+        "store_id": { "type": "string" },
+        "product_id": { "type": "string" },
+        "qty": { "type": "integer" },
+        "reason": { "type": "string", "enum": ["EXPIRED", "PAYMENT_FAILED", "PAYMENT_TIMEOUT", "COMPENSATION", "CANCELLED"] },
+        "available": { "type": "integer" },
+        "reserved": { "type": "integer" },
+        "sold": { "type": "integer" },
+        "product_seq": { "type": "integer" }
+      }
+    },
+    "order.created": {
+      "description": "Emitted atomically via outbox when checkout starts in PENDING_PAYMENT state.",
+      "type": "object",
+      "required": ["order_id", "reservation_id", "store_id", "product_id", "qty", "amount_paise", "status"],
+      "properties": {
+        "order_id": { "type": "string" },
+        "reservation_id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "store_id": { "type": "string" },
+        "product_id": { "type": "string" },
+        "qty": { "type": "integer" },
+        "amount_paise": { "type": "integer" },
+        "status": { "type": "string", "const": "PENDING_PAYMENT" }
+      }
+    },
+    "order.confirmed": {
+      "description": "Emitted when signed payment webhook confirms the order.",
+      "type": "object",
+      "required": ["order_id", "reservation_id", "store_id", "product_id", "qty", "status", "sold_at"],
+      "properties": {
+        "order_id": { "type": "string" },
+        "reservation_id": { "type": "string" },
+        "user_id": { "type": "string" },
+        "store_id": { "type": "string" },
+        "product_id": { "type": "string" },
+        "qty": { "type": "integer" },
+        "status": { "type": "string", "const": "CONFIRMED" },
+        "sold_at": { "type": "string", "format": "date-time" }
+      }
+    },
+    "order.failed": {
+      "description": "Emitted when payment fails or times out, triggering inventory release compensation.",
+      "type": "object",
+      "required": ["order_id", "reservation_id", "store_id", "product_id", "qty", "status"],
+      "properties": {
+        "order_id": { "type": "string" },
+        "reservation_id": { "type": "string" },
+        "store_id": { "type": "string" },
+        "product_id": { "type": "string" },
+        "qty": { "type": "integer" },
+        "status": { "type": "string", "const": "FAILED" },
+        "failure_reason": { "type": "string", "nullable": true }
+      }
+    }
+  }
+}

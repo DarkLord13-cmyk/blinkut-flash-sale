@@ -1,0 +1,48 @@
+{
+  "timestamp": "2026-12-21T23:26:45.213Z",
+  "target": "http://127.0.0.1:3000",
+  "config": {
+    "stock": 250,
+    "total_reserves": 800,
+    "total_catalog_reads": 1200,
+    "concurrency": 60
+  },
+  "reserve_hammer": {
+    "rps": 407.3,
+    "duration_sec": 1.96,
+    "p50_ms": 110.01,
+    "p95_ms": 299.73,
+    "p99_ms": 346.47,
+    "status_counts": {
+      "201": 250,
+      "409": 550
+    },
+    "reserved_ok": 250,
+    "expected_max": 250
+  },
+  "catalog_reads": {
+    "rps": 808.8,
+    "duration_sec": 1.48,
+    "p50_ms": 68.58,
+    "p95_ms": 136.67,
+    "p99_ms": 190.4,
+    "status_counts": {
+      "200": 1200
+    }
+  },
+  "error_rate_pct": 0,
+  "oversell_count": 0,
+  "inventory_row": {
+    "store_id": "bench-store",
+    "product_id": "bench-sku",
+    "name": "Flash Product bench-sku",
+    "price_paise": 99900,
+    "total_stock": 250,
+    "available": 0,
+    "reserved": 250,
+    "sold": 0,
+    "product_seq": 251,
+    "version": 251,
+    "updated_at": "2026-12-21T23:26:42.633602400Z"
+  }
+}

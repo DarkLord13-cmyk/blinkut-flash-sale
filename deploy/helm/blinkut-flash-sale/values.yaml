@@ -1,0 +1,68 @@
+image:
+  repository: ghcr.io/darklord13-cmyk/blinkut-flash-sale
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+env:
+  STORAGE_MODE: postgres
+  DATABASE_URL: jdbc:postgresql://postgres:5432/blinkut
+  ENABLE_EVAL_HOOKS: "true"
+  PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+  RATE_LIMIT_RPS: "2000"
+  RATE_LIMIT_BURST: "1000"
+  MAX_INFLIGHT_RESERVES: "500"
+  WAITING_ROOM_ENABLED: "false"
+
+secrets:
+  databaseUrl: jdbc:postgresql://postgres:5432/blinkut
+  redisUrl: redis://redis:6379
+  jwtSecret: change-me-jwt-secret
+  serviceAuthSecret: change-me-svc-secret
+
+services:
+  gateway:
+    port: 3000
+    replicas: 3
+    minReplicas: 2
+    maxReplicas: 12
+    cmd: ["java", "-jar", "/app/gateway-service.jar"]
+  catalog:
+    port: 3001
+    replicas: 3
+    minReplicas: 2
+    maxReplicas: 10
+    cmd: ["java", "-jar", "/app/catalog-service.jar"]
+  inventory:
+    port: 3002
+    replicas: 2
+    minReplicas: 2
+    maxReplicas: 6
+    cmd: ["java", "-jar", "/app/inventory-service.jar"]
+  checkout:
+    port: 3003
+    replicas: 2
+    minReplicas: 2
+    maxReplicas: 8
+    cmd: ["java", "-jar", "/app/checkout-service.jar"]
+  notification:
+    port: 3004
+    replicas: 2
+    minReplicas: 1
+    maxReplicas: 6
+    cmd: ["java", "-jar", "/app/notification-worker.jar"]
+  mockPayment:
+    port: 3005
+    replicas: 1
+    minReplicas: 1
+    maxReplicas: 2
+    cmd: ["java", "-jar", "/app/mock-payment-service.jar"]
+  aiOps:
+    port: 3006
+    replicas: 1
+    minReplicas: 1
+    maxReplicas: 2
+    cmd: ["java", "-jar", "/app/ai-ops-service.jar"]
+
+ingress:
+  enabled: true
+  host: flash.blinkut.local

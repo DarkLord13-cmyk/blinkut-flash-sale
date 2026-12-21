@@ -1,0 +1,86 @@
+{{- range $name, $svc := .Values.services }}
+{{- $kebab := $name | kebabcase }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: blinkut-{{ $kebab }}
+  labels:
+    app: blinkut-{{ $kebab }}
+    part-of: blinkut-flash-sale
+spec:
+  replicas: {{ $svc.replicas }}
+  selector:
+    matchLabels:
+      app: blinkut-{{ $kebab }}
+  template:
+    metadata:
+      labels:
+        app: blinkut-{{ $kebab }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "{{ $svc.port }}"
+        prometheus.io/path: "/metrics"
+    spec:
+      containers:
+        - name: {{ $kebab }}
+          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          command: {{ toJson $svc.cmd }}
+          ports:
+            - containerPort: {{ $svc.port }}
+          envFrom:
+            - configMapRef:
+                name: blinkut-config
+            - secretRef:
+                name: blinkut-secrets
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: {{ $svc.port }}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: {{ $svc.port }}
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $kebab }}
+spec:
+  selector:
+    app: blinkut-{{ $kebab }}
+  ports:
+    - port: {{ $svc.port }}
+      targetPort: {{ $svc.port }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: blinkut-{{ $kebab }}-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: blinkut-{{ $kebab }}
+  minReplicas: {{ $svc.minReplicas }}
+  maxReplicas: {{ $svc.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 65
+{{- end }}

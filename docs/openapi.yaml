@@ -1,0 +1,257 @@
+openapi: 3.1.0
+info:
+  title: Blinkut Flash Sale API
+  version: 1.0.0
+  description: |
+    Zero-oversell flash sale inventory, CQRS catalog, checkout saga, spike protection,
+    event-driven sync (outbox + streams), observability, and AI Ops Copilot for Blinkut's
+    500 dark stores.
+servers:
+  - url: http://localhost:3000
+    description: Local API Gateway
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ReserveRequest:
+      type: object
+      required: [store_id, product_id, qty]
+      properties:
+        store_id: { type: string, example: store-1 }
+        product_id: { type: string, example: iphone-16 }
+        qty: { type: integer, minimum: 1, example: 1 }
+        fallback_nearest: { type: boolean, default: false }
+        lat: { type: number, example: 12.9784 }
+        lng: { type: number, example: 77.6408 }
+    ReserveResponse:
+      type: object
+      required: [reservation_id, status, expires_at]
+      properties:
+        reservation_id: { type: string, example: res_9f3c2a1b }
+        store_id: { type: string }
+        product_id: { type: string }
+        qty: { type: integer }
+        status: { type: string, enum: [RESERVED] }
+        expires_at: { type: string, format: date-time }
+    CheckoutRequest:
+      type: object
+      required: [reservation_id]
+      properties:
+        reservation_id: { type: string }
+    OrderResponse:
+      type: object
+      required: [id, status]
+      properties:
+        id: { type: string, example: ord_12ab34cd }
+        reservation_id: { type: string }
+        store_id: { type: string }
+        product_id: { type: string }
+        qty: { type: integer }
+        status: { type: string, enum: [PENDING_PAYMENT, CONFIRMED, FAILED, CANCELLED] }
+        updated_at: { type: string, format: date-time }
+    PaymentWebhook:
+      type: object
+      required: [order_id]
+      properties:
+        event_id: { type: string }
+        event_type: { type: string, enum: [payment.succeeded, payment.failed] }
+        order_id: { type: string }
+        payment_ref: { type: string }
+        status: { type: string }
+        reason: { type: string, nullable: true }
+paths:
+  /api/eval/setup:
+    post:
+      summary: Seed store/product stock and issue test user JWTs (requires ENABLE_EVAL_HOOKS=true)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [store_id, product_id, stock, users]
+              properties:
+                store_id: { type: string }
+                product_id: { type: string }
+                stock: { type: integer, minimum: 0 }
+                users: { type: integer, minimum: 0 }
+      responses:
+        '200':
+          description: Seeded stock and user tokens
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        token: { type: string }
+  /api/stores/{storeId}/products:
+    get:
+      summary: Fetch cached CQRS catalog read model for a dark store
+      security: []
+      parameters:
+        - in: path
+          name: storeId
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Product list with live stock counts (X-Cache HIT/MISS)
+  /api/stores/nearest:
+    get:
+      summary: Find nearest dark stores with available stock (Bonus)
+      security: []
+      parameters:
+        - in: query
+          name: product_id
+          required: true
+          schema: { type: string }
+        - in: query
+          name: lat
+          schema: { type: number }
+        - in: query
+          name: lng
+          schema: { type: number }
+        - in: query
+          name: qty
+          schema: { type: integer, default: 1 }
+      responses:
+        '200':
+          description: Ranked nearby dark stores with stock and distance_km
+  /api/cart/reserve:
+    post:
+      summary: Atomically reserve stock with a TTL (zero oversell guarantee)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReserveRequest' }
+      responses:
+        '201':
+          description: Stock reserved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReserveResponse' }
+        '409': { description: Sold out / insufficient stock }
+        '429':
+          description: Load shedding / rate limit / waiting room / circuit open
+          headers:
+            Retry-After: { schema: { type: integer } }
+  /api/checkout:
+    post:
+      summary: Start idempotent checkout saga across inventory and payment
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CheckoutRequest' }
+      responses:
+        '201':
+          description: Order created (PENDING_PAYMENT) or idempotent replay
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderResponse' }
+        '400': { description: Missing Idempotency-Key or invalid payload }
+        '409': { description: Reservation expired/used or Idempotency-Key conflict }
+  /api/payments/webhook:
+    post:
+      summary: Signed payment provider callback
+      description: |
+        Requires header: `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`
+        with secret configured by `PAYMENT_WEBHOOK_SECRET` (`whsec_aiopen_r2_test` in eval deployment).
+      security: []
+      parameters:
+        - in: header
+          name: X-Signature
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PaymentWebhook' }
+      responses:
+        '200': { description: Webhook processed (or duplicate safely ignored) }
+        '401': { description: Missing or invalid HMAC signature }
+  /api/orders/{id}:
+    get:
+      summary: Retrieve order state (CONFIRMED once paid)
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        '200':
+          description: Order details
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrderResponse' }
+        '404': { description: Order not found }
+  /api/waiting-room/join:
+    post:
+      summary: Join virtual waiting room queue for flash product drops
+      security: []
+      responses:
+        '202': { description: Queue ticket issued }
+  /api/admin/audit:
+    get:
+      summary: Verify stock invariant (available + reserved + sold = total_stock) and oversell_count=0
+      security: []
+      responses:
+        '200': { description: Audit summary }
+  /api/admin/dlq:
+    get:
+      summary: List dead-letter queue messages
+      security: []
+      responses:
+        '200': { description: DLQ entries }
+  /api/admin/dlq/replay:
+    post:
+      summary: Replay dead-letter queue messages
+      security: []
+      responses:
+        '200': { description: Replay report }
+  /api/admin/catalog/replay:
+    post:
+      summary: Rebuild CQRS catalog read model by replaying event stream from offset 0
+      security: []
+      responses:
+        '200': { description: Replay summary }
+  /api/admin/restock-suggestions:
+    get:
+      summary: Sales-velocity based restock suggestions per store and product (Bonus)
+      security: []
+      responses:
+        '200': { description: Ranked restock recommendations }
+  /api/ai-ops/ask:
+    post:
+      summary: Query AI Ops incident copilot backed by structured logs and RED metrics
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: { type: string, example: "why did checkout errors spike at 20:03?" }
+      responses:
+        '200': { description: Root-cause diagnosis and recommendations }

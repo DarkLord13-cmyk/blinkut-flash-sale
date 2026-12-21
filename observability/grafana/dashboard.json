@@ -1,0 +1,43 @@
+{
+  "title": "Blinkut Flash Sale — RED Metrics & Zero-Oversell Ops",
+  "uid": "blinkut-flash-sale-v1",
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Gateway Request Rate (RPS)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [{ "expr": "sum(rate(http_requests_total{service=\"api-gateway\"}[1m])) by (route)" }]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP p95 Latency (seconds)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[1m])) by (le, service))" }]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Error & Load Shed Rate (429 / 5xx)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "sum(rate(http_errors_total[1m])) by (service)" },
+        { "expr": "sum(rate(gateway_shed_total[1m])) by (reason)" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Event Backbone: Outbox Pending & Consumer Lag",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "expr": "outbox_pending_events" },
+        { "expr": "catalog_consumer_lag" },
+        { "expr": "notification_consumer_lag" }
+      ]
+    }
+  ]
+}

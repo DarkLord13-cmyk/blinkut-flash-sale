@@ -1,0 +1,110 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: blinkut
+      POSTGRES_USER: blinkut
+      POSTGRES_PASSWORD: blinkut_pass
+    ports: ["5432:5432"]
+    volumes: [pg_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U blinkut -d blinkut"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    ports: ["6379:6379"]
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  inventory:
+    build: { context: ., args: { SERVICE: inventory-service } }
+    environment: &common_env
+      STORAGE_MODE: postgres
+      DATABASE_URL: jdbc:postgresql://postgres:5432/blinkut
+      DB_USER: blinkut
+      DB_PASS: blinkut_pass
+      REDIS_URL: redis://redis:6379
+      CATALOG_URL: http://catalog:3001
+      INVENTORY_URL: http://inventory:3002
+      CHECKOUT_URL: http://checkout:3003
+      NOTIFICATION_URL: http://notification:3004
+      MOCK_PAYMENT_URL: http://mock-payment:3005
+      AI_OPS_URL: http://ai-ops:3006
+      GATEWAY_URL: http://gateway:3000
+      ENABLE_EVAL_HOOKS: "true"
+      PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
+      JWT_SECRET: blinkut_jwt_prod_secret
+      SERVICE_AUTH_SECRET: blinkut_svc_prod_secret
+      LOG_DIR: /var/log/blinkut
+    volumes: [shared_logs:/var/log/blinkut]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    ports: ["3002:3002"]
+
+  catalog:
+    build: { context: ., args: { SERVICE: catalog-service } }
+    environment: *common_env
+    volumes: [shared_logs:/var/log/blinkut]
+    depends_on: [inventory]
+    ports: ["3001:3001"]
+
+  checkout:
+    build: { context: ., args: { SERVICE: checkout-service } }
+    environment: *common_env
+    volumes: [shared_logs:/var/log/blinkut]
+    depends_on: [inventory]
+    ports: ["3003:3003"]
+
+  notification:
+    build: { context: ., args: { SERVICE: notification-worker } }
+    environment: *common_env
+    volumes: [shared_logs:/var/log/blinkut]
+    depends_on: [inventory]
+    ports: ["3004:3004"]
+
+  mock-payment:
+    build: { context: ., args: { SERVICE: mock-payment-service } }
+    environment: *common_env
+    volumes: [shared_logs:/var/log/blinkut]
+    ports: ["3005:3005"]
+
+  ai-ops:
+    build: { context: ., args: { SERVICE: ai-ops-service } }
+    environment: *common_env
+    volumes: [shared_logs:/var/log/blinkut]
+    ports: ["3006:3006"]
+
+  gateway:
+    build: { context: ., args: { SERVICE: gateway-service } }
+    environment: *common_env
+    volumes: [shared_logs:/var/log/blinkut]
+    depends_on: [catalog, inventory, checkout, notification, mock-payment, ai-ops]
+    ports: ["3000:3000"]
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - ./observability/grafana/dashboard.json:/var/lib/grafana/dashboards/blinkut.json:ro
+    ports: ["3007:3000"]
+
+volumes:
+  pg_data:
+  redis_data:
+  shared_logs:

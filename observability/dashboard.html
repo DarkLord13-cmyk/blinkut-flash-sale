@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blinkut Flash Sale — Live Ops Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #131a2a;
+      --border: #23304c;
+      --text: #e6edf7;
+      --muted: #8ea0c0;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --accent: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 20px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0; font-size: 1.35rem; }
+    .badge {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.82rem;
+      background: rgba(34, 197, 94, 0.16);
+      color: var(--green);
+      border: 1px solid rgba(34, 197, 94, 0.4);
+    }
+    .badge.bad { background: rgba(239,68,68,0.16); color: var(--red); border-color: rgba(239,68,68,0.4); }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+    }
+    .label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; }
+    .value { font-size: 1.65rem; font-weight: 700; margin-top: 6px; }
+    .sub { color: var(--muted); font-size: 0.8rem; margin-top: 4px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    @media (max-width: 900px) { .two-col { grid-template-columns: 1fr; } }
+    table { width: 100%; border-collapse: collapse; font-size: 0.84rem; margin-top: 10px; }
+    th, td { text-align: left; padding: 7px 6px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .ok { color: var(--green); }
+    .warn { color: var(--amber); }
+    .err { color: var(--red); }
+    .copilot-box { display: flex; gap: 8px; margin-top: 10px; }
+    input {
+      flex: 1;
+      background: #0d1322;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 9px 12px;
+      font-size: 0.9rem;
+    }
+    button {
+      background: var(--accent);
+      color: #06101f;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    pre {
+      background: #0d1322;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      white-space: pre-wrap;
+      font-size: 0.8rem;
+      color: #cbd5e1;
+      max-height: 240px;
+      overflow: auto;
+      margin-top: 10px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>⚡ Blinkut Flash Sale — Zero-Oversell Control Plane</h1>
+      <div class="sub">CQRS Catalog • Atomic Inventory • Checkout Saga • Event Backbone • AI Ops Copilot</div>
+    </div>
+    <div id="oversell-badge" class="badge">OVERSELL COUNT: —</div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <div class="label">Total Requests (Gateway)</div>
+      <div class="value" id="total-reqs">—</div>
+      <div class="sub" id="breaker-state">Circuit Breaker: —</div>
+    </div>
+    <div class="card">
+      <div class="label">Stream Events & Lag</div>
+      <div class="value" id="stream-total">—</div>
+      <div class="sub" id="stream-lag">Consumer Lag: —</div>
+    </div>
+    <div class="card">
+      <div class="label">Notifications & DLQ</div>
+      <div class="value" id="notif-total">—</div>
+      <div class="sub" id="dlq-count">DLQ Dead: —</div>
+    </div>
+    <div class="card">
+      <div class="label">Active SKUs / Waiting Room</div>
+      <div class="value" id="sku-count">—</div>
+      <div class="sub" id="wr-depth">Queue Depth: —</div>
+    </div>
+  </div>
+
+  <div class="two-col">
+    <div class="card">
+      <div class="label">Service Health Matrix</div>
+      <table>
+        <thead><tr><th>Service</th><th>Status</th><th>Detail</th></tr></thead>
+        <tbody id="services-body"></tbody>
+      </table>
+      <div class="label" style="margin-top: 18px;">Restock Velocity Suggestions (Bonus)</div>
+      <table>
+        <thead><tr><th>Store / SKU</th><th>Avail</th><th>Vel/m</th><th>Restock</th><th>Urgency</th></tr></thead>
+        <tbody id="restock-body"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="label">🤖 AI Ops Incident Copilot (Logs & RED Metrics)</div>
+      <div class="copilot-box">
+        <input id="ai-question" value="why did checkout errors spike at 20:03?" />
+        <button onclick="askCopilot()">Diagnose</button>
+      </div>
+      <pre id="ai-output">Ask a question about latency, checkout errors, webhooks, or load shedding...</pre>
+      <div class="sub" style="margin-top: 10px;">
+        Also exposed as stdio MCP server: <code>node services/ai-ops/mcp-server.js</code>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function refresh() {
+      try {
+        const res = await fetch('/api/admin/overview');
+        const d = await res.json();
+        const oversell = d.audit?.oversell_count ?? '?';
+        const badge = document.getElementById('oversell-badge');
+        badge.textContent = `OVERSELL COUNT: ${oversell}`;
+        badge.className = oversell === 0 ? 'badge' : 'badge bad';
+
+        const reqs = Object.values(d.gateway_metrics?.counters?.http_requests_total || {}).reduce((a, b) => a + b, 0);
+        document.getElementById('total-reqs').textContent = reqs.toLocaleString();
+        document.getElementById('breaker-state').textContent = `Circuit Breaker: ${d.services.gateway.breaker} | In-flight: ${d.services.gateway.inflight_reserves}`;
+        document.getElementById('stream-total').textContent = d.stream?.total_messages ?? 0;
+        const lag = (d.stream?.groups || []).map(g => `${g.consumer_group}:${g.lag}`).join(' | ') || '0';
+        document.getElementById('stream-lag').textContent = `Lag: ${lag}`;
+        document.getElementById('notif-total').textContent = d.services.notification?.db_stats?.total ?? 0;
+        document.getElementById('dlq-count').textContent = `DLQ Dead: ${d.services.notification?.db_stats?.dlq_dead ?? 0} | Replayed: ${d.services.notification?.db_stats?.dlq_replayed ?? 0}`;
+        document.getElementById('sku-count').textContent = d.audit?.sku_count ?? 0;
+        document.getElementById('wr-depth').textContent = `Waiting Room Depth: ${d.services.gateway.waiting_room_depth}`;
+
+        const rows = Object.entries(d.services).map(([name, info]) => {
+          const ok = info?.status === 'ok';
+          const detail = ok
+            ? (name === 'inventory' ? `outbox pending=${info.outbox?.pending ?? 0}` :
+               name === 'catalog' ? `applied=${info.events_applied ?? 0}, cache=${info.cache_entries ?? 0}` :
+               name === 'notification' ? `pid=${info.pid}, dlq=${info.db_stats?.dlq_dead ?? 0}` :
+               'ready')
+            : (info?.error || 'down');
+          return `<tr><td>${name}</td><td class="${ok ? 'ok' : 'err'}">${ok ? 'HEALTHY' : 'DEGRADED'}</td><td>${detail}</td></tr>`;
+        }).join('');
+        document.getElementById('services-body').innerHTML = rows;
+
+        const rRows = (d.top_restock || []).map(r => {
+          const cls = r.urgency === 'CRITICAL' ? 'err' : r.urgency === 'HIGH' ? 'warn' : 'ok';
+          return `<tr><td>${r.store_id}/${r.product_id}</td><td>${r.available}</td><td>${r.velocity_per_min}</td><td>+${r.suggested_restock_qty}</td><td class="${cls}">${r.urgency}</td></tr>`;
+        }).join('');
+        document.getElementById('restock-body').innerHTML = rRows || '<tr><td colspan="5" class="sub">No sales velocity data yet</td></tr>';
+      } catch (e) {
+        console.error(e);
+      }
+    }
+
+    async function askCopilot() {
+      const q = document.getElementById('ai-question').value;
+      const out = document.getElementById('ai-output');
+      out.textContent = 'Analyzing structured logs and RED metrics...';
+      try {
+        const res = await fetch('/api/ai-ops/ask', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ question: q }),
+        });
+        const d = await res.json();
+        out.textContent = d.answer + '\n\nRecommendations:\n' + (d.recommendations || []).map(x => '  • ' + x).join('\n');
+      } catch (e) {
+        out.textContent = 'Error contacting AI Ops service: ' + e.message;
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 2500);
+  </script>
+</body>
+</html>
