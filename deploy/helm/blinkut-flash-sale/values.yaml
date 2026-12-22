@@ -5,7 +5,10 @@ image:
 
 env:
   STORAGE_MODE: postgres
+  BROKER_MODE: redis
   DATABASE_URL: jdbc:postgresql://postgres:5432/blinkut
+  SPRING_DATA_REDIS_HOST: redis
+  SPRING_DATA_REDIS_PORT: "6379"
   ENABLE_EVAL_HOOKS: "true"
   PAYMENT_WEBHOOK_SECRET: whsec_aiopen_r2_test
   RATE_LIMIT_RPS: "2000"

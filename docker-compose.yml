@@ -28,10 +28,13 @@ services:
     build: { context: ., args: { SERVICE: inventory-service } }
     environment: &common_env
       STORAGE_MODE: postgres
+      BROKER_MODE: redis
       DATABASE_URL: jdbc:postgresql://postgres:5432/blinkut
       DB_USER: blinkut
       DB_PASS: blinkut_pass
       REDIS_URL: redis://redis:6379
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: "6379"
       CATALOG_URL: http://catalog:3001
       INVENTORY_URL: http://inventory:3002
       CHECKOUT_URL: http://checkout:3003

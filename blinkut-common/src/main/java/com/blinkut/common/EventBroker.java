@@ -1,6 +1,7 @@
 package com.blinkut.common;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -13,17 +14,35 @@ import java.util.*;
  *  - Partition key = product_id (preserves strict FIFO ordering per product)
  *  - Independent consumer groups with durable offset ACKs
  *  - Full replay from offset 0
+ *
+ * Delegates to {@link RedisEventBroker} (Spring Data Redis Streams) when {@code BROKER_MODE=redis},
+ * and falls back to the portable JDBC stream log otherwise.
  */
 @Component
 public class EventBroker {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private final JdbcTemplate jdbc;
+    private final RedisEventBroker redisBroker;
 
     public EventBroker(JdbcTemplate jdbc) {
+        this(jdbc, null);
+    }
+
+    @Autowired
+    public EventBroker(JdbcTemplate jdbc, @Autowired(required = false) RedisEventBroker redisBroker) {
         this.jdbc = jdbc;
+        this.redisBroker = redisBroker;
+    }
+
+    public boolean isRedisBacked() {
+        return redisBroker != null;
     }
 
     public void publish(String streamName, EventEnvelope env) {
+        if (redisBroker != null) {
+            redisBroker.publish(streamName, env);
+            return;
+        }
         try {
             String json = MAPPER.writeValueAsString(env);
             jdbc.update("""
@@ -36,6 +55,10 @@ public class EventBroker {
     }
 
     public void ensureGroup(String streamName, String consumerGroup) {
+        if (redisBroker != null) {
+            redisBroker.ensureGroup(streamName, consumerGroup);
+            return;
+        }
         jdbc.update("""
                 INSERT INTO consumer_offsets (consumer_group, stream_name, last_id, updated_at)
                 VALUES (?, ?, 0, ?) ON CONFLICT DO NOTHING
@@ -43,6 +66,9 @@ public class EventBroker {
     }
 
     public List<StreamMessage> readGroup(String streamName, String consumerGroup, int limit) {
+        if (redisBroker != null) {
+            return redisBroker.readGroup(streamName, consumerGroup, limit);
+        }
         ensureGroup(streamName, consumerGroup);
         Long lastId = jdbc.queryForObject(
                 "SELECT last_id FROM consumer_offsets WHERE consumer_group = ? AND stream_name = ?",
@@ -62,6 +88,10 @@ public class EventBroker {
     }
 
     public void ack(String streamName, String consumerGroup, long messageId) {
+        if (redisBroker != null) {
+            redisBroker.ack(streamName, consumerGroup, messageId);
+            return;
+        }
         jdbc.update("""
                 UPDATE consumer_offsets
                 SET last_id = CASE WHEN last_id < ? THEN ? ELSE last_id END, updated_at = ?
@@ -70,6 +100,10 @@ public class EventBroker {
     }
 
     public void resetGroupOffset(String streamName, String consumerGroup, long toId) {
+        if (redisBroker != null) {
+            redisBroker.resetGroupOffset(streamName, consumerGroup, toId);
+            return;
+        }
         ensureGroup(streamName, consumerGroup);
         jdbc.update("""
                 UPDATE consumer_offsets SET last_id = ?, updated_at = ?
@@ -78,6 +112,9 @@ public class EventBroker {
     }
 
     public List<StreamMessage> readAll(String streamName, int limit) {
+        if (redisBroker != null) {
+            return redisBroker.readAll(streamName, limit);
+        }
         return jdbc.query("""
                 SELECT id, envelope FROM event_stream
                 WHERE stream_name = ? ORDER BY id ASC LIMIT ?
@@ -91,6 +128,9 @@ public class EventBroker {
     }
 
     public Map<String, Object> stats(String streamName) {
+        if (redisBroker != null) {
+            return redisBroker.stats(streamName);
+        }
         Long maxId = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) FROM event_stream WHERE stream_name = ?", Long.class, streamName);
         Long total = jdbc.queryForObject("SELECT COUNT(*) FROM event_stream WHERE stream_name = ?", Long.class, streamName);
         long latest = maxId == null ? 0L : maxId;
