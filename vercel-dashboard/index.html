@@ -199,7 +199,7 @@
     const params = new URLSearchParams(location.search);
     const defaultApi = params.get('api')
       || localStorage.getItem('blinkut_api_base')
-      || (location.hostname === 'localhost' || location.hostname === '127.0.0.1' ? 'http://127.0.0.1:3000' : '');
+      || 'https://gateway-edge-production.up.railway.app';
 
     const input = document.getElementById('api-base');
     input.value = defaultApi;
