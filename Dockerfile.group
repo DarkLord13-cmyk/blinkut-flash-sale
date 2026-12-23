@@ -1,0 +1,30 @@
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /app
+COPY pom.xml ./
+COPY blinkut-common ./blinkut-common
+COPY inventory-service ./inventory-service
+COPY catalog-service ./catalog-service
+COPY checkout-service ./checkout-service
+COPY notification-worker ./notification-worker
+COPY mock-payment-service ./mock-payment-service
+COPY ai-ops-service ./ai-ops-service
+COPY gateway-service ./gateway-service
+RUN mvn -B -q -DskipTests package || mvn -B -q -DskipTests package
+
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+COPY --from=build /app/inventory-service/target/inventory-service-1.0.0.jar /app/inventory-service.jar
+COPY --from=build /app/catalog-service/target/catalog-service-1.0.0.jar /app/catalog-service.jar
+COPY --from=build /app/checkout-service/target/checkout-service-1.0.0.jar /app/checkout-service.jar
+COPY --from=build /app/notification-worker/target/notification-worker-1.0.0.jar /app/notification-worker.jar
+COPY --from=build /app/mock-payment-service/target/mock-payment-service-1.0.0.jar /app/mock-payment-service.jar
+COPY --from=build /app/ai-ops-service/target/ai-ops-service-1.0.0.jar /app/ai-ops-service.jar
+COPY --from=build /app/gateway-service/target/gateway-service-1.0.0.jar /app/gateway-service.jar
+COPY docs ./docs
+COPY observability ./observability
+COPY scripts/run_group.sh /app/run_group.sh
+RUN chmod +x /app/run_group.sh && sed -i 's/\r$//' /app/run_group.sh
+
+ENV GROUP=gateway-edge
+EXPOSE 3000 3001 3002 3003 3004 3005 3006
+ENTRYPOINT ["/app/run_group.sh"]
