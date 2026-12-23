@@ -45,27 +45,42 @@ public class NotificationWorkerController {
             List<EventBroker.StreamMessage> msgs = broker.readGroup(EventTypes.STREAM_EVENTS, CONSUMER_GROUP, 50);
             for (EventBroker.StreamMessage m : msgs) {
                 EventEnvelope env = m.envelope();
-                try {
-                    boolean inserted = process(env);
-                    if (inserted) {
-                        processedSession.incrementAndGet();
-                        metrics.incCounter("notifications_sent_total", Map.of("event_type", env.eventType()), 1);
-                    }
-                    retryCounts.remove(env.eventId());
-                    broker.ack(EventTypes.STREAM_EVENTS, CONSUMER_GROUP, m.id());
-                } catch (Exception e) {
-                    int attempts = retryCounts.merge(env.eventId(), 1, Integer::sum);
-                    metrics.incCounter("notification_processing_errors_total", Map.of("event_type", env.eventType()), 1);
-                    if (attempts >= config.consumerMaxRetries) {
-                        pushDlq(env, e.getMessage(), attempts);
+                int maxRetries = Math.max(1, config.consumerMaxRetries);
+                Exception lastErr = null;
+                boolean succeeded = false;
+
+                for (int attempt = 1; attempt <= maxRetries; attempt++) {
+                    try {
+                        boolean inserted = process(env);
+                        if (inserted) {
+                            processedSession.incrementAndGet();
+                            metrics.incCounter("notifications_sent_total", Map.of("event_type", env.eventType()), 1);
+                        }
                         retryCounts.remove(env.eventId());
-                        metrics.incCounter("dlq_messages_total", Map.of("consumer_group", CONSUMER_GROUP), 1);
-                        logger.error("notification_moved_to_dlq", Map.of("event_id", env.eventId(), "error", e.getMessage()));
                         broker.ack(EventTypes.STREAM_EVENTS, CONSUMER_GROUP, m.id());
-                    } else {
-                        Thread.sleep(40L * attempts);
+                        succeeded = true;
                         break;
+                    } catch (Exception e) {
+                        lastErr = e;
+                        retryCounts.put(env.eventId(), attempt);
+                        metrics.incCounter("notification_processing_errors_total", Map.of("event_type", env.eventType()), 1);
+                        if (attempt < maxRetries) {
+                            Thread.sleep(40L * attempt);
+                        }
                     }
+                }
+
+                if (!succeeded) {
+                    pushDlq(env, lastErr == null ? "Unknown error" : lastErr.getMessage(), maxRetries);
+                    retryCounts.remove(env.eventId());
+                    metrics.incCounter("dlq_messages_total", Map.of("consumer_group", CONSUMER_GROUP), 1);
+                    logger.error("notification_moved_to_dlq", Map.of(
+                            "event_id", env.eventId(),
+                            "retries", maxRetries,
+                            "error", lastErr == null ? "Unknown error" : lastErr.getMessage()
+                    ));
+                    // ACK past the poison message so Redis PEL / head-of-line cannot stall the group.
+                    broker.ack(EventTypes.STREAM_EVENTS, CONSUMER_GROUP, m.id());
                 }
             }
         } catch (Exception e) {

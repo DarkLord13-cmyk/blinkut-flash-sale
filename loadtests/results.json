@@ -1,5 +1,5 @@
 {
-  "timestamp": "2026-12-21T23:26:45.213Z",
+  "timestamp": "2026-12-23T22:15:24.842Z",
   "target": "http://127.0.0.1:3000",
   "config": {
     "stock": 250,
@@ -8,11 +8,11 @@
     "concurrency": 60
   },
   "reserve_hammer": {
-    "rps": 407.3,
-    "duration_sec": 1.96,
-    "p50_ms": 110.01,
-    "p95_ms": 299.73,
-    "p99_ms": 346.47,
+    "rps": 386.3,
+    "duration_sec": 2.07,
+    "p50_ms": 81.63,
+    "p95_ms": 448.01,
+    "p99_ms": 584.52,
     "status_counts": {
       "201": 250,
       "409": 550
@@ -21,11 +21,11 @@
     "expected_max": 250
   },
   "catalog_reads": {
-    "rps": 808.8,
-    "duration_sec": 1.48,
-    "p50_ms": 68.58,
-    "p95_ms": 136.67,
-    "p99_ms": 190.4,
+    "rps": 861.2,
+    "duration_sec": 1.39,
+    "p50_ms": 54.17,
+    "p95_ms": 171.78,
+    "p99_ms": 224.26,
     "status_counts": {
       "200": 1200
     }
@@ -43,6 +43,6 @@
     "sold": 0,
     "product_seq": 251,
     "version": 251,
-    "updated_at": "2026-12-21T23:26:42.633602400Z"
+    "updated_at": "2026-12-23T22:15:22.598840638Z"
   }
 }

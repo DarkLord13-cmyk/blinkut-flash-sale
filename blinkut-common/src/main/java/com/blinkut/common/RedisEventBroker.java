@@ -2,7 +2,7 @@ package com.blinkut.common;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.Range;
 import org.springframework.data.redis.connection.Limit;
 import org.springframework.data.redis.connection.stream.*;
@@ -18,7 +18,7 @@ import java.util.function.Supplier;
  * `XREADGROUP`, `XACK`, `XRANGE`, `XLEN`). Activated when `BROKER_MODE=redis`.
  */
 @Component
-@ConditionalOnExpression("'redis'.equalsIgnoreCase(environment.getProperty('BROKER_MODE', 'local'))")
+@ConditionalOnProperty(name = "BROKER_MODE", havingValue = "redis")
 public class RedisEventBroker {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final int SEQ_BITS = 12;
