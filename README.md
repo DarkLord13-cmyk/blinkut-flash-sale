@@ -1,5 +1,7 @@
 # Blinkut Flash Sale — Java 21 & Spring Boot 3 Platform
 
+[![CI](https://github.com/DarkLord13-cmyk/blinkut-flash-sale/actions/workflows/ci.yml/badge.svg)](https://github.com/DarkLord13-cmyk/blinkut-flash-sale/actions/workflows/ci.yml)
+
 - **Live Ops Dashboard (Vercel)**: https://blinkut-flash-sale-dashboard.vercel.app/
 - **Live Backend API (Railway)**: https://gateway-edge-production.up.railway.app
 - **Live OpenAPI 3.1 Spec**: https://gateway-edge-production.up.railway.app/openapi.yaml
@@ -99,8 +101,13 @@ node scripts/dlq_replay.mjs        # G2: Inspect / replay DLQ messages
 node scripts/simulate_incident.mjs # Inject 20:03 checkout spike logs for AI Ops
 ```
 
-- **Hot-SKU reserves** (800 reqs, 60 concurrency, stock=250): **407.3 RPS**, **p50 = 110.01 ms**, **p95 = 299.73 ms**, `250 × 201`, `550 × 409`, **error rate = 0%**, **`oversell_count = 0`**.
-- **Cached CQRS catalog reads** (1,200 reqs, 60 concurrency): **808.8 RPS**, **p50 = 68.58 ms**, **p95 = 136.67 ms**, `1200 × 200`, **error rate = 0%**.
+### Verified Docker Compose Benchmarks (PostgreSQL 16 + Redis 7 Streams)
+- **Hot-SKU reserves** (800 reqs, 60 concurrency, stock=250): **386.3 RPS**, **p50 = 81.63 ms**, **p95 = 448.01 ms**, `250 × 201`, `550 × 409`, **error rate = 0%**, **`oversell_count = 0`**.
+- **Cached CQRS catalog reads** (1,200 reqs, 60 concurrency): **861.2 RPS**, **p50 = 54.17 ms**, **p95 = 171.78 ms**, `1200 × 200`, **error rate = 0%**.
+
+### Verified Live Deployment (Railway + Vercel)
+- **Railway** (5-service layout via `Dockerfile.group` + `scripts/run_group.sh`): `Postgres`, `Redis`, `inventory`, `gateway-edge`, `checkout-workers` — all **HEALTHY**, `streamBackend = "redis-streams"`, `oversell_count = 0`, 25 parallel reserves on stock=5 → exact `5 × 201`, checkout saga + exact HMAC webhook → `CONFIRMED`.
+- **Vercel Dashboard**: https://blinkut-flash-sale-dashboard.vercel.app/ live and connected to Railway (`OVERSELL COUNT: 0`).
 
 ## AI Ops Copilot & Java MCP Server
 
