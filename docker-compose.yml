@@ -104,6 +104,7 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: admin
     volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./observability/grafana/dashboard.json:/var/lib/grafana/dashboards/blinkut.json:ro
     ports: ["3007:3000"]
 
