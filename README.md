@@ -1,5 +1,10 @@
 # Blinkut Flash Sale — Java 21 & Spring Boot 3 Platform
 
+- **Live Ops Dashboard (Vercel)**: https://blinkut-flash-sale-dashboard.vercel.app/
+- **Live Backend API (Railway)**: https://gateway-edge-production.up.railway.app
+- **Live OpenAPI 3.1 Spec**: https://gateway-edge-production.up.railway.app/openapi.yaml
+- **Live Prometheus Metrics**: https://gateway-edge-production.up.railway.app/metrics
+
 Zero-oversell flash sale platform built with **Java 21**, **Spring Boot 3.4.3**, **Maven multi-module microservices**, **PostgreSQL 16** (plus zero-dependency H2 PostgreSQL-mode TCP server for instant local multi-JVM runs), **Transactional Outbox + Partitioned Event Stream**, **CQRS Read Model**, **Spike Protection**, **Prometheus RED Metrics + Live Dashboard**, **AI Ops Copilot + Java MCP Stdio Server**, **Chaos Recovery**, **DLQ Replay**, **Nearest-Store Fulfillment**, **Restock Velocity Suggestions**, and **Kubernetes Helm Chart**.
 
 ## Architecture (7 Spring Boot Microservices + Event Backbone)
