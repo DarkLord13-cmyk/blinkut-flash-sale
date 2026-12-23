@@ -1,33 +1,77 @@
-# Live Deployment Guide (Render Backend + Vercel Dashboard)
+# Live Deployment Guide (Railway Backend + Vercel Dashboard)
 
-Because Vercel cannot host persistent Java/Spring Boot 3 JVMs, PostgreSQL, or Redis Streams, this project uses a clean split deployment:
+Because Vercel cannot host persistent Java/Spring Boot 3 JVMs, PostgreSQL, or Redis Streams, this project uses:
 
-- **Backend (Java 21 + Spring Boot 3.4.3 + PostgreSQL + Redis Streams)**: **Render** via [`render.yaml`](render.yaml)
+- **Backend (Java 21 + Spring Boot 3.4.3 + PostgreSQL + Redis Streams)**: **Railway**
 - **Dashboard / Demo Console UI**: **Vercel** via [`vercel-dashboard/`](vercel-dashboard/)
 
-## Step 1 — Deploy Backend on Render
-1. Open https://dashboard.render.com → **New +** → **Blueprint**.
-2. Connect GitHub repo `DarkLord13-cmyk/blinkut-flash-sale` (Render detects [`render.yaml`](render.yaml) automatically).
-3. When prompted for secrets, provide values for:
-   - `JWT_SECRET` (any strong random string)
-   - `SERVICE_AUTH_SECRET` (any strong random string)
-   - *(Already pre-set in `render.yaml`)*: `STORAGE_MODE=postgres`, `BROKER_MODE=redis`, `ENABLE_EVAL_HOOKS=true`, `PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test`.
-4. Copy the public URL of **`blinkut-gateway`** (e.g. `https://blinkut-gateway.onrender.com`).
+---
 
-> **Note**: Render Blueprint free tier uses `type: pserv` (private services) on some plans — if Render prompts to upgrade private services, switch them to **Railway** (same repo + `Dockerfile` + `ARG SERVICE=...`) or a single small VM running `docker compose up -d --build`.
+## Step 1 — Deploy Backend on Railway
+
+1. Go to https://railway.com/new → **Empty Project**.
+2. Add two managed databases:
+   - **+ New → Database → Add PostgreSQL** (name it `Postgres`)
+   - **+ New → Database → Add Redis** (name it `Redis`)
+3. Add the **7 Spring Boot services** from GitHub repo `DarkLord13-cmyk/blinkut-flash-sale` (same repo for all 7). For each service, set **Settings → Build → Dockerfile Path** to `Dockerfile`, and set the **Build Arg `SERVICE`** (under Variables or Build Args):
+
+   | Railway Service Name | Build Arg `SERVICE` | Port Env Var | Public Domain? |
+   | --- | --- | --- | --- |
+   | `inventory` | `inventory-service` | `INVENTORY_PORT=3002` | No (private) |
+   | `catalog` | `catalog-service` | `CATALOG_PORT=3001` | No (private) |
+   | `checkout` | `checkout-service` | `CHECKOUT_PORT=3003` | No (private) |
+   | `notification` | `notification-worker` | `NOTIFICATION_PORT=3004` | No (private) |
+   | `mock-payment` | `mock-payment-service` | `MOCK_PAYMENT_PORT=3005` | No (private) |
+   | `ai-ops` | `ai-ops-service` | `AI_OPS_PORT=3006` | No (private) |
+   | `gateway` | `gateway-service` | `GATEWAY_PORT=3000` | **Yes** (Settings → Networking → Generate Domain, target port `3000`) |
+
+4. Paste these **Shared Variables** (Railway Project → **Variables → Shared Variables → Raw Editor** — replace the two secrets with strong random strings):
+
+```env
+STORAGE_MODE=postgres
+BROKER_MODE=redis
+DATABASE_URL=${{Postgres.DATABASE_URL}}
+SPRING_DATA_REDIS_URL=${{Redis.REDIS_URL}}
+ENABLE_EVAL_HOOKS=true
+PAYMENT_WEBHOOK_SECRET=whsec_aiopen_r2_test
+JWT_SECRET=replace-with-random-jwt-secret
+SERVICE_AUTH_SECRET=replace-with-random-service-secret
+INVENTORY_URL=http://${{inventory.RAILWAY_PRIVATE_DOMAIN}}:3002
+CATALOG_URL=http://${{catalog.RAILWAY_PRIVATE_DOMAIN}}:3001
+CHECKOUT_URL=http://${{checkout.RAILWAY_PRIVATE_DOMAIN}}:3003
+NOTIFICATION_URL=http://${{notification.RAILWAY_PRIVATE_DOMAIN}}:3004
+MOCK_PAYMENT_URL=http://${{mock-payment.RAILWAY_PRIVATE_DOMAIN}}:3005
+AI_OPS_URL=http://${{ai-ops.RAILWAY_PRIVATE_DOMAIN}}:3006
+GATEWAY_URL=http://${{gateway.RAILWAY_PRIVATE_DOMAIN}}:3000
+INVENTORY_PORT=3002
+CATALOG_PORT=3001
+CHECKOUT_PORT=3003
+NOTIFICATION_PORT=3004
+MOCK_PAYMENT_PORT=3005
+AI_OPS_PORT=3006
+GATEWAY_PORT=3000
+```
+
+> **Startup note**: Make sure `inventory` deploys first (or finishes booting before traffic hits `checkout`/`catalog`) since it initializes the PostgreSQL schema (`SchemaInitializer`).
+
+---
 
 ## Step 2 — Deploy Dashboard UI on Vercel
-1. Open https://vercel.com/new and import `DarkLord13-cmyk/blinkut-flash-sale`.
+
+1. Go to https://vercel.com/new and import `DarkLord13-cmyk/blinkut-flash-sale`.
 2. Set **Root Directory** to `vercel-dashboard`.
 3. Click **Deploy** (zero build command needed).
-4. Open your Vercel URL with your backend attached:
+4. Open your live dashboard connected to Railway:
    ```
-   https://<your-app>.vercel.app/?api=https://blinkut-gateway.onrender.com
+   https://<your-app>.vercel.app/?api=https://<your-gateway>.up.railway.app
    ```
 
+---
+
 ## Step 3 — Incognito Smoke Test Checklist
-Verify these return `200` / expected responses in an incognito browser window:
-- `GET https://<gateway-url>/health`
-- `GET https://<gateway-url>/openapi.yaml`
-- `GET https://<gateway-url>/api/stores/store-1/products`
-- `GET https://<vercel-url>/?api=https://<gateway-url>` → click **Run Setup → Reserve → Checkout**
+
+Verify these in an incognito browser window:
+- `GET https://<your-gateway>.up.railway.app/health` → `200 ok`
+- `GET https://<your-gateway>.up.railway.app/openapi.yaml` → `200`
+- `GET https://<your-gateway>.up.railway.app/api/stores/store-1/products` → `200`
+- Open `https://<your-app>.vercel.app/?api=https://<your-gateway>.up.railway.app` → click **Run Setup → Reserve → Checkout**

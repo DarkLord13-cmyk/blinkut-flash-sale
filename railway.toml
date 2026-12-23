@@ -1,0 +1,14 @@
+# Default Railway build configuration for Blinkut Flash Sale.
+# Each microservice in your Railway project uses this same Dockerfile with build arg:
+#   SERVICE = inventory-service | catalog-service | checkout-service |
+#             notification-worker | mock-payment-service | ai-ops-service | gateway-service
+
+[build]
+builder = "DOCKERFILE"
+dockerfilePath = "Dockerfile"
+
+[deploy]
+healthcheckPath = "/health"
+healthcheckTimeout = 120
+restartPolicyType = "ON_FAILURE"
+restartPolicyMaxRetries = 5

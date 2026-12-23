@@ -134,7 +134,7 @@
 
   <div class="api-bar">
     <label for="api-base">Backend Gateway URL:</label>
-    <input id="api-base" placeholder="https://blinkut-gateway.onrender.com" />
+    <input id="api-base" placeholder="https://blinkut-gateway-production.up.railway.app" />
     <button onclick="saveApiBase()">Connect</button>
     <button class="secondary" onclick="refresh()">Refresh</button>
     <span id="conn-status" class="sub"></span>
@@ -217,7 +217,7 @@
       const base = apiBase();
       const status = document.getElementById('conn-status');
       if (!base) {
-        status.textContent = 'Enter your Render / Railway / VM gateway URL above.';
+        status.textContent = 'Enter your Railway gateway URL above.';
         status.className = 'sub warn';
         return;
       }
