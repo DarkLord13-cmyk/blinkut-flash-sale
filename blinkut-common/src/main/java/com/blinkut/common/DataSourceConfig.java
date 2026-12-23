@@ -18,10 +18,18 @@ public class DataSourceConfig {
         HikariConfig hc = new HikariConfig();
         if ("postgres".equalsIgnoreCase(config.storageMode)) {
             String raw = BlinkutConfig.env("DATABASE_URL", "jdbc:postgresql://127.0.0.1:5432/blinkut");
-            String jdbcUrl = raw.startsWith("jdbc:") ? raw : toJdbcPostgres(raw);
-            hc.setJdbcUrl(jdbcUrl);
-            hc.setUsername(BlinkutConfig.env("DB_USER", "blinkut"));
-            hc.setPassword(BlinkutConfig.env("DB_PASS", "blinkut_pass"));
+            String dbUser = BlinkutConfig.env("DB_USER", "");
+            String dbPass = BlinkutConfig.env("DB_PASS", "");
+            if (raw.startsWith("jdbc:")) {
+                hc.setJdbcUrl(raw);
+            } else {
+                ParsedPg parsed = parsePostgresUrl(raw);
+                hc.setJdbcUrl(parsed.jdbcUrl());
+                if (dbUser.isBlank() && parsed.user() != null) dbUser = parsed.user();
+                if (dbPass.isBlank() && parsed.password() != null) dbPass = parsed.password();
+            }
+            hc.setUsername(dbUser.isBlank() ? "blinkut" : dbUser);
+            hc.setPassword(dbPass.isBlank() ? "blinkut_pass" : dbPass);
             hc.setDriverClassName("org.postgresql.Driver");
             hc.setMaximumPoolSize(20);
         } else {
@@ -40,13 +48,28 @@ public class DataSourceConfig {
         return new HikariDataSource(hc);
     }
 
-    private static String toJdbcPostgres(String url) {
-        // Converts postgres://user:pass@host:port/db -> jdbc:postgresql://host:port/db
-        if (url.startsWith("postgres://")) {
-            int at = url.indexOf('@');
-            if (at > 0) return "jdbc:postgresql://" + url.substring(at + 1);
-            return "jdbc:postgresql://" + url.substring("postgres://".length());
+    private static ParsedPg parsePostgresUrl(String url) {
+        // Supports postgres://user:pass@host:port/db and postgresql://user:pass@host:port/db
+        if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {
+            java.net.URI uri = java.net.URI.create(url);
+            int port = uri.getPort() > 0 ? uri.getPort() : 5432;
+            String query = uri.getRawQuery() != null ? "?" + uri.getRawQuery() : "";
+            String jdbc = "jdbc:postgresql://" + uri.getHost() + ":" + port + uri.getRawPath() + query;
+            String user = null;
+            String pass = null;
+            if (uri.getUserInfo() != null && !uri.getUserInfo().isBlank()) {
+                int colon = uri.getUserInfo().indexOf(':');
+                if (colon >= 0) {
+                    user = java.net.URLDecoder.decode(uri.getUserInfo().substring(0, colon), java.nio.charset.StandardCharsets.UTF_8);
+                    pass = java.net.URLDecoder.decode(uri.getUserInfo().substring(colon + 1), java.nio.charset.StandardCharsets.UTF_8);
+                } else {
+                    user = java.net.URLDecoder.decode(uri.getUserInfo(), java.nio.charset.StandardCharsets.UTF_8);
+                }
+            }
+            return new ParsedPg(jdbc, user, pass);
         }
-        return url;
+        return new ParsedPg(url, null, null);
     }
+
+    private record ParsedPg(String jdbcUrl, String user, String password) {}
 }

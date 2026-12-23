@@ -1,0 +1,143 @@
+# Render Blueprint for Blinkut Flash Sale (Java 21 + Spring Boot 3.4.3)
+# Deploys PostgreSQL + Redis + all 7 Spring Boot microservices with one click.
+# Docs: https://render.com/docs/blueprint-spec
+
+databases:
+  - name: blinkut-db
+    databaseName: blinkut
+    user: blinkut
+    plan: free
+
+services:
+  - type: keyvalue
+    name: blinkut-redis
+    plan: free
+    ipAllowList: [] # internal network only
+
+  - type: pserv
+    name: blinkut-inventory
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    dockerCommand: ""
+    plan: free
+    envVars: &common_env
+      - key: STORAGE_MODE
+        value: postgres
+      - key: BROKER_MODE
+        value: redis
+      - key: DATABASE_URL
+        fromDatabase:
+          name: blinkut-db
+          property: connectionString
+      - key: SPRING_DATA_REDIS_URL
+        fromService:
+          type: keyvalue
+          name: blinkut-redis
+          property: connectionString
+      - key: ENABLE_EVAL_HOOKS
+        value: "true"
+      - key: PAYMENT_WEBHOOK_SECRET
+        value: whsec_aiopen_r2_test
+      - key: JWT_SECRET
+        sync: false
+      - key: SERVICE_AUTH_SECRET
+        sync: false
+      - key: INVENTORY_URL
+        value: http://blinkut-inventory:3002
+      - key: CATALOG_URL
+        value: http://blinkut-catalog:3001
+      - key: CHECKOUT_URL
+        value: http://blinkut-checkout:3003
+      - key: NOTIFICATION_URL
+        value: http://blinkut-notification:3004
+      - key: MOCK_PAYMENT_URL
+        value: http://blinkut-mock-payment:3005
+      - key: AI_OPS_URL
+        value: http://blinkut-ai-ops:3006
+      - key: GATEWAY_URL
+        value: http://blinkut-gateway:3000
+      - key: INVENTORY_PORT
+        value: "3002"
+      - key: CATALOG_PORT
+        value: "3001"
+      - key: CHECKOUT_PORT
+        value: "3003"
+      - key: NOTIFICATION_PORT
+        value: "3004"
+      - key: MOCK_PAYMENT_PORT
+        value: "3005"
+      - key: AI_OPS_PORT
+        value: "3006"
+      - key: GATEWAY_PORT
+        value: "3000"
+    dockerBuildArgs:
+      - key: SERVICE
+        value: inventory-service
+
+  - type: pserv
+    name: blinkut-catalog
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    envVars: *common_env
+    dockerBuildArgs:
+      - key: SERVICE
+        value: catalog-service
+
+  - type: pserv
+    name: blinkut-checkout
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    envVars: *common_env
+    dockerBuildArgs:
+      - key: SERVICE
+        value: checkout-service
+
+  - type: pserv
+    name: blinkut-notification
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    envVars: *common_env
+    dockerBuildArgs:
+      - key: SERVICE
+        value: notification-worker
+
+  - type: pserv
+    name: blinkut-mock-payment
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    envVars: *common_env
+    dockerBuildArgs:
+      - key: SERVICE
+        value: mock-payment-service
+
+  - type: pserv
+    name: blinkut-ai-ops
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    envVars: *common_env
+    dockerBuildArgs:
+      - key: SERVICE
+        value: ai-ops-service
+
+  - type: web
+    name: blinkut-gateway
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    envVars: *common_env
+    dockerBuildArgs:
+      - key: SERVICE
+        value: gateway-service
