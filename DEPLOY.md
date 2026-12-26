@@ -54,15 +54,21 @@ GATEWAY_PORT=3000
 
 > **Startup note**: Make sure `inventory` deploys first (or finishes booting before traffic hits `checkout`/`catalog`) since it initializes the PostgreSQL schema (`SchemaInitializer`).
 
-### Per-Service Railway Config-as-Code (`deploy/railway/`)
+### Railway Infrastructure as Code (`.railway/railway.ts`)
 
-Avoid using a single shared root `railway.toml` across multiple services in the same repo — it applies to every service and overrides dashboard settings. Instead, point each service's **Settings → Config-as-code → Config File Path** to its own file:
+Railway deprecated legacy Config-as-Code (`railway.toml` / `railway.json`) in favor of **Infrastructure as Code (IaC)** using `.railway/railway.ts` (`railway/iac`).
 
-| Railway Service | Config File Path | Dockerfile |
-| --- | --- | --- |
-| `inventory` | `/deploy/railway/inventory.toml` | `Dockerfile` |
-| `gateway-edge` | `/deploy/railway/gateway-edge.toml` | `Dockerfile.group` |
-| `checkout-workers` | `/deploy/railway/checkout-workers.toml` | `Dockerfile.group` |
+This repo defines the live 5-service Railway Trial topology (`Postgres`, `Redis`, `inventory`, `checkout-workers`, `gateway-edge`) in [`.railway/railway.ts`](.railway/railway.ts), using `preserve()` so existing `JWT_SECRET` and `SERVICE_AUTH_SECRET` values stay in Railway and are never committed to Git.
+
+```bash
+cd .railway && npm install
+npx @railway/cli@latest login
+npx @railway/cli@latest link --project 58101bde-49fe-4f4d-a9a5-cd35ff669ea8
+npx @railway/cli@latest config plan    # review diff (esp. Postgres/Redis image tags)
+npx @railway/cli@latest config apply
+```
+
+> **Tip**: Run `npx @railway/cli@latest config plan` first to inspect any drift between your existing Railway `Postgres`/`Redis` template versions and the SDK defaults (`postgres-ssl:18` / `redis:8.2`) before applying.
 
 ---
 
