@@ -55,7 +55,7 @@ public class CatalogReadService {
                     eventsDuplicate.incrementAndGet();
                 }
                 broker.ack(EventTypes.STREAM_EVENTS, CONSUMER_GROUP, m.id());
-                lastConsumedAt = Instant.now().toString();
+                lastConsumedAt = TimeUtil.nowIso();
             }
         } catch (Exception e) {
             logger.error("catalog_poll_error", Map.of("error", e.getMessage()));
@@ -70,7 +70,7 @@ public class CatalogReadService {
         if (seen != null && seen > 0) return false;
 
         Map<String, Object> p = env.payload() == null ? Map.of() : env.payload();
-        String now = Instant.now().toString();
+        String now = TimeUtil.nowIso();
 
         if (env.eventType().startsWith("inventory.")) {
             String storeId = String.valueOf(p.get("store_id"));
@@ -168,7 +168,7 @@ public class CatalogReadService {
     }
 
     public Map<String, Object> getRestockSuggestions(int windowMinutes, int targetCoverMinutes) {
-        String since = Instant.now().minusSeconds(windowMinutes * 60L).toString();
+        String since = TimeUtil.formatIso(Instant.now().minusSeconds(windowMinutes * 60L));
         Map<String, Integer> salesMap = new HashMap<>();
         jdbc.query("SELECT store_id, product_id, SUM(qty) AS sold_qty FROM sales_events WHERE sold_at >= ? GROUP BY store_id, product_id",
                 rs -> {

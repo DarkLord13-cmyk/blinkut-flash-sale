@@ -16,17 +16,25 @@ public class InventoryCoreService {
     private final OutboxRepository outbox;
     private final EventBroker broker;
     private final SchemaInitializer schema;
+    private final BlinkutConfig config;
     private final RedMetrics metrics;
     private final JsonLogger logger;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public InventoryCoreService(JdbcTemplate jdbc, OutboxRepository outbox, EventBroker broker,
-                                SchemaInitializer schema, RedMetrics metrics, JsonLogger logger) {
+                                SchemaInitializer schema, BlinkutConfig config, RedMetrics metrics, JsonLogger logger) {
         this.jdbc = jdbc;
         this.outbox = outbox;
         this.broker = broker;
         this.schema = schema;
+        this.config = config;
         this.metrics = metrics;
         this.logger = logger;
+    }
+
+    public InventoryCoreService(JdbcTemplate jdbc, OutboxRepository outbox, EventBroker broker,
+                                SchemaInitializer schema, RedMetrics metrics, JsonLogger logger) {
+        this(jdbc, outbox, broker, schema, new BlinkutConfig(), metrics, logger);
     }
 
     @PostConstruct
@@ -38,7 +46,7 @@ public class InventoryCoreService {
 
     @Transactional
     public Map<String, Object> seedProduct(String storeId, String productId, int stock, String name, int pricePaise, String correlationId) {
-        String now = Instant.now().toString();
+        String now = TimeUtil.nowIso();
         jdbc.update("""
                 INSERT INTO stores (store_id, name, city, lat, lng, created_at)
                 VALUES (?, ?, 'Bengaluru', 12.9716, 77.5946, ?) ON CONFLICT DO NOTHING
@@ -80,8 +88,9 @@ public class InventoryCoreService {
 
     @Transactional
     public Map<String, Object> reserve(String storeId, String productId, String userId, int qty, int ttlSeconds, String correlationId) {
-        String now = Instant.now().toString();
-        String expiresAt = Instant.now().plusSeconds(ttlSeconds).toString();
+        Instant instant = Instant.now();
+        String now = TimeUtil.formatIso(instant);
+        String expiresAt = TimeUtil.formatIso(instant.plusSeconds(ttlSeconds));
         String resId = "res_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
 
         // Atomic conditional UPDATE — strictly prevents overselling under any concurrency!
@@ -137,7 +146,7 @@ public class InventoryCoreService {
 
     @Transactional
     public Map<String, Object> confirm(String reservationId, String correlationId) {
-        String now = Instant.now().toString();
+        String now = TimeUtil.nowIso();
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT * FROM reservations WHERE reservation_id = ? FOR UPDATE", reservationId);
         if (rows.isEmpty()) return Map.of("ok", false, "reason", "NOT_FOUND");
@@ -170,7 +179,7 @@ public class InventoryCoreService {
 
     @Transactional
     public Map<String, Object> release(String reservationId, String reason, String correlationId) {
-        String now = Instant.now().toString();
+        String now = TimeUtil.nowIso();
         List<Map<String, Object>> rows = jdbc.queryForList(
                 "SELECT * FROM reservations WHERE reservation_id = ? FOR UPDATE", reservationId);
         if (rows.isEmpty()) return Map.of("ok", false, "reason", "NOT_FOUND");
@@ -233,12 +242,14 @@ public class InventoryCoreService {
     }
 
     @Scheduled(fixedDelay = 80)
+    @Transactional
     public synchronized void flushOutbox() {
-        List<OutboxRepository.OutboxRow> pending = outbox.fetchUnpublished(100);
+        boolean skipLocked = "postgres".equalsIgnoreCase(config.storageMode);
+        List<OutboxRepository.OutboxRow> pending = outbox.fetchUnpublishedByPrefix("inventory.", 100, skipLocked);
         for (OutboxRepository.OutboxRow row : pending) {
             try {
                 broker.publish(EventTypes.STREAM_EVENTS, outbox.parse(row.payload()));
-                outbox.markPublished(row.id(), Instant.now().toString());
+                outbox.markPublished(row.id(), TimeUtil.nowIso());
                 metrics.incCounter("outbox_published_total", Map.of("event_type", row.eventType()), 1);
             } catch (Exception e) {
                 outbox.markAttempt(row.id());
@@ -250,7 +261,7 @@ public class InventoryCoreService {
 
     @Scheduled(fixedDelay = 1000)
     public void reapExpired() {
-        String now = Instant.now().toString();
+        String now = TimeUtil.nowIso();
         List<String> ids = jdbc.queryForList(
                 "SELECT reservation_id FROM reservations WHERE status = 'RESERVED' AND expires_at <= ? ORDER BY expires_at ASC LIMIT 200",
                 String.class, now);

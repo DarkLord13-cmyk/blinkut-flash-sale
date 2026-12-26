@@ -28,6 +28,21 @@ public class BlinkutConfig {
     public final String paymentWebhookSecret = env("PAYMENT_WEBHOOK_SECRET", "whsec_aiopen_r2_test");
     public final long webhookToleranceSeconds = envLong("WEBHOOK_TOLERANCE_SECONDS", 300);
 
+    public final int dbPoolSize = envInt("DB_POOL_SIZE", 0);
+    public final boolean failOnDefaultSecrets = envBool("FAIL_ON_DEFAULT_SECRETS", false);
+    public final String appEnv = env("APP_ENV", "dev").toLowerCase();
+
+    public BlinkutConfig() {
+        if (failOnDefaultSecrets || "production".equals(appEnv)) {
+            if (jwtSecret.contains("change_in_prod") || jwtSecret.length() < 16) {
+                throw new IllegalStateException("JWT_SECRET must be set to a strong secret (>=16 chars) in production");
+            }
+            if (serviceAuthSecret.contains("change_in_prod") || serviceAuthSecret.length() < 16) {
+                throw new IllegalStateException("SERVICE_AUTH_SECRET must be set to a strong secret (>=16 chars) in production");
+            }
+        }
+    }
+
     public final int reservationTtlSeconds = envInt("RESERVATION_TTL_SECONDS", 60);
     public final int paymentTimeoutSeconds = envInt("PAYMENT_TIMEOUT_SECONDS", 120);
     public final long catalogCacheTtlMs = envLong("CATALOG_CACHE_TTL_MS", 3000);

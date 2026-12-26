@@ -14,7 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.*;
 
 @RestController
 public class CheckoutController {
@@ -24,6 +24,16 @@ public class CheckoutController {
     private final BlinkutConfig config;
     private final RedMetrics metrics;
     private final JsonLogger logger;
+    private final ExecutorService paymentExecutor = new ThreadPoolExecutor(
+            2, 4, 60L, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(256),
+            r -> {
+                Thread t = new Thread(r, "blinkut-payment-init");
+                t.setDaemon(true);
+                return t;
+            },
+            new ThreadPoolExecutor.CallerRunsPolicy()
+    );
 
     public CheckoutController(CheckoutSagaService saga, ServiceHttpClient http, BlinkutConfig config,
                               RedMetrics metrics, JsonLogger logger) {
@@ -58,7 +68,7 @@ public class CheckoutController {
         if (resId.isBlank()) {
             throw new ApiException(400, "reservation_id is required", "MISSING_RESERVATION_ID");
         }
-        String reqHash = CheckoutSagaService.sha256("{\"reservation_id\":\"" + resId + "\"}");
+        String reqHash = CheckoutSagaService.sha256(MAPPER.writeValueAsString(Map.of("reservation_id", resId)));
 
         Map<String, Object> prev = saga.findIdempotencyKey(idemKey);
         if (prev != null) {
@@ -108,19 +118,8 @@ public class CheckoutController {
                     .header("X-Idempotent-Replay", "true").body(respBody);
         }
 
-        // Fire-and-forget async payment initiation
-        CompletableFuture.runAsync(() -> {
-            try {
-                http.postJson(config.mockPaymentUrl + "/internal/charges",
-                        MAPPER.writeValueAsString(Map.of(
-                                "order_id", orderId,
-                                "amount_paise", unitPrice * qty,
-                                "idempotency_key", "chg_" + orderId)),
-                        cid, 2500, Map.of());
-            } catch (Exception e) {
-                logger.warn("payment_initiate_failed", Map.of("correlation_id", cid, "order_id", orderId, "error", e.getMessage()));
-            }
-        });
+        // Bounded async payment initiation with retry backoff (avoids ForkJoinPool saturation)
+        paymentExecutor.submit(() -> initiatePaymentWithRetry(orderId, unitPrice * qty, cid));
 
         metrics.incCounter("checkout_orders_created_total", Map.of(), 1);
         logger.info("checkout_order_created", Map.of("correlation_id", cid, "order_id", orderId, "reservation_id", resId));
@@ -197,5 +196,30 @@ public class CheckoutController {
     public ResponseEntity<?> getOrder(@PathVariable String id) {
         Map<String, Object> ord = saga.getOrder(id);
         return ord == null ? ResponseEntity.status(404).body(Map.of("error", "Order not found")) : ResponseEntity.ok(ord);
+    }
+
+    private void initiatePaymentWithRetry(String orderId, int amountPaise, String cid) {
+        for (int attempt = 1; attempt <= 3; attempt++) {
+            try {
+                HttpResponse<String> resp = http.postJson(config.mockPaymentUrl + "/internal/charges",
+                        MAPPER.writeValueAsString(Map.of(
+                                "order_id", orderId,
+                                "amount_paise", amountPaise,
+                                "idempotency_key", "chg_" + orderId)),
+                        cid, 2500, Map.of());
+                if (resp.statusCode() < 500) return;
+                throw new IllegalStateException("HTTP " + resp.statusCode());
+            } catch (Exception e) {
+                logger.warn("payment_initiate_retry", Map.of(
+                        "correlation_id", cid, "order_id", orderId, "attempt", attempt, "error", e.getMessage()));
+                if (attempt < 3) {
+                    try { Thread.sleep(100L * attempt); } catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        return;
+                    }
+                }
+            }
+        }
+        metrics.incCounter("payment_initiate_errors_total", Map.of(), 1);
     }
 }

@@ -36,6 +36,28 @@ public class OutboxRepository {
                 limit);
     }
 
+    /**
+     * Fetches unpublished rows scoped to one service's event-type prefix (e.g. {@code "inventory."}
+     * or {@code "order."}) so multiple services sharing one database never race to double-publish
+     * the same outbox row. Uses {@code FOR UPDATE SKIP LOCKED} on PostgreSQL for multi-replica safety.
+     */
+    public List<OutboxRow> fetchUnpublishedByPrefix(String eventTypePrefix, int limit, boolean skipLocked) {
+        String sql = skipLocked
+                ? """
+                  SELECT id, event_id, event_type, payload FROM outbox
+                  WHERE published = 0 AND event_type LIKE ?
+                  ORDER BY id ASC LIMIT ? FOR UPDATE SKIP LOCKED
+                  """
+                : """
+                  SELECT id, event_id, event_type, payload FROM outbox
+                  WHERE published = 0 AND event_type LIKE ?
+                  ORDER BY id ASC LIMIT ?
+                  """;
+        return jdbc.query(sql,
+                (rs, i) -> new OutboxRow(rs.getLong("id"), rs.getString("event_id"), rs.getString("event_type"), rs.getString("payload")),
+                eventTypePrefix + "%", limit);
+    }
+
     public void markPublished(long id, String publishedAt) {
         jdbc.update("UPDATE outbox SET published = 1, published_at = ? WHERE id = ?", publishedAt, id);
     }

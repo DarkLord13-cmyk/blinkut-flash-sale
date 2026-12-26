@@ -7,11 +7,10 @@ import org.springframework.stereotype.Component;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
@@ -20,10 +19,12 @@ import java.util.concurrent.atomic.LongAdder;
 @Component
 public class RedMetrics {
     private static final double[] BUCKETS = {0.002, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0};
+    private static final long MAX_METRICS_FILE_BYTES = 2L * 1024L * 1024L;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final String serviceName;
     private final Path metricsFile;
+    private final Path metricsBackupFile;
     private final long startMs = System.currentTimeMillis();
 
     private final ConcurrentHashMap<String, ConcurrentHashMap<String, LongAdder>> counters = new ConcurrentHashMap<>();
@@ -34,6 +35,7 @@ public class RedMetrics {
                       BlinkutConfig config) {
         this.serviceName = serviceName;
         this.metricsFile = Path.of(config.logDir, "metrics.jsonl");
+        this.metricsBackupFile = Path.of(config.logDir, "metrics.jsonl.1");
         try {
             Files.createDirectories(this.metricsFile.getParent());
         } catch (Exception ignored) {}
@@ -103,7 +105,7 @@ public class RedMetrics {
             hOut.put(name, series);
         });
         Map<String, Object> snap = new LinkedHashMap<>();
-        snap.put("ts", Instant.now().toString());
+        snap.put("ts", TimeUtil.nowIso());
         snap.put("service", serviceName);
         snap.put("uptimeSec", (System.currentTimeMillis() - startMs) / 1000);
         snap.put("counters", cOut);
@@ -143,6 +145,9 @@ public class RedMetrics {
     @Scheduled(fixedDelay = 5000)
     public synchronized void persistSnapshot() {
         try {
+            if (Files.exists(metricsFile) && Files.size(metricsFile) >= MAX_METRICS_FILE_BYTES) {
+                Files.move(metricsFile, metricsBackupFile, StandardCopyOption.REPLACE_EXISTING);
+            }
             String line = MAPPER.writeValueAsString(snapshot());
             Files.writeString(metricsFile, line + "\n", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (Exception ignored) {}

@@ -2,6 +2,7 @@ package com.blinkut.common;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,8 +15,13 @@ import java.nio.file.Path;
 public class DataSourceConfig {
     @Bean
     @ConditionalOnMissingBean(DataSource.class)
-    public DataSource dataSource(BlinkutConfig config) throws Exception {
+    public DataSource dataSource(BlinkutConfig config,
+                                 @Value("${spring.application.name:blinkut-service}") String serviceName) throws Exception {
+        int poolSize = resolvePoolSize(config.dbPoolSize, serviceName);
         HikariConfig hc = new HikariConfig();
+        hc.setPoolName("blinkut-pool-" + serviceName);
+        hc.setMinimumIdle(Math.min(2, poolSize));
+        hc.setConnectionTimeout(5000);
         if ("postgres".equalsIgnoreCase(config.storageMode)) {
             String raw = BlinkutConfig.env("DATABASE_URL", "jdbc:postgresql://127.0.0.1:5432/blinkut");
             String dbUser = BlinkutConfig.env("DB_USER", "");
@@ -31,7 +37,7 @@ public class DataSourceConfig {
             hc.setUsername(dbUser.isBlank() ? "blinkut" : dbUser);
             hc.setPassword(dbPass.isBlank() ? "blinkut_pass" : dbPass);
             hc.setDriverClassName("org.postgresql.Driver");
-            hc.setMaximumPoolSize(20);
+            hc.setMaximumPoolSize(poolSize);
         } else {
             Files.createDirectories(Path.of(config.dataDir));
             String h2Host = BlinkutConfig.env("H2_TCP_HOST", "127.0.0.1");
@@ -43,9 +49,19 @@ public class DataSourceConfig {
             hc.setUsername("sa");
             hc.setPassword("");
             hc.setDriverClassName("org.h2.Driver");
-            hc.setMaximumPoolSize(20);
+            hc.setMaximumPoolSize(poolSize);
         }
         return new HikariDataSource(hc);
+    }
+
+    static int resolvePoolSize(int explicitPoolSize, String serviceName) {
+        if (explicitPoolSize > 0) return explicitPoolSize;
+        if (serviceName == null) return 8;
+        if (serviceName.contains("inventory")) return 12;
+        if (serviceName.contains("checkout")) return 8;
+        if (serviceName.contains("catalog")) return 6;
+        if (serviceName.contains("notification")) return 4;
+        return 6;
     }
 
     private static ParsedPg parsePostgresUrl(String url) {

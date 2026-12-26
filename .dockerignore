@@ -1,0 +1,12 @@
+.git/
+target/
+**/target/
+data/
+node_modules/
+vercel-dashboard/
+.github/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store

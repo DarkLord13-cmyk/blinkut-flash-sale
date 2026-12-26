@@ -2,7 +2,6 @@ package com.blinkut.common;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 
-import java.time.Instant;
 import java.util.Map;
 import java.util.UUID;
 
@@ -31,7 +30,7 @@ public record EventEnvelope(
                 productSeq,
                 (correlationId == null || correlationId.isBlank()) ? UUID.randomUUID().toString() : correlationId,
                 source,
-                Instant.now().toString(),
+                TimeUtil.nowIso(),
                 payload
         );
     }

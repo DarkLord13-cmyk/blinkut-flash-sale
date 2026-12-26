@@ -69,7 +69,7 @@ public class CheckoutSagaService {
             return Map.of("ok", false, "reason", "ALREADY_CHECKED_OUT");
         }
 
-        String now = Instant.now().toString();
+        String now = TimeUtil.nowIso();
         jdbc.update("""
                 INSERT INTO orders (id, reservation_id, user_id, store_id, product_id, qty, amount_paise, status, correlation_id, created_at, updated_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING_PAYMENT', ?, ?, ?)
@@ -101,7 +101,7 @@ public class CheckoutSagaService {
 
     @Transactional
     public Map<String, Object> recordWebhook(String eventId, String orderId, String outcome, String paymentRef, String reason, String cid) {
-        String now = Instant.now().toString();
+        String now = TimeUtil.nowIso();
         if (eventId != null && !eventId.isBlank()) {
             List<Map<String, Object>> dup = jdbc.queryForList("SELECT order_id FROM webhook_dedup WHERE event_id = ?", eventId);
             if (!dup.isEmpty()) {
@@ -145,11 +145,13 @@ public class CheckoutSagaService {
     }
 
     @Scheduled(fixedDelay = 80)
+    @Transactional
     public synchronized void flushOutbox() {
-        for (OutboxRepository.OutboxRow row : outbox.fetchUnpublished(100)) {
+        boolean skipLocked = "postgres".equalsIgnoreCase(config.storageMode);
+        for (OutboxRepository.OutboxRow row : outbox.fetchUnpublishedByPrefix("order.", 100, skipLocked)) {
             try {
                 broker.publish(EventTypes.STREAM_EVENTS, outbox.parse(row.payload()));
-                outbox.markPublished(row.id(), Instant.now().toString());
+                outbox.markPublished(row.id(), TimeUtil.nowIso());
                 metrics.incCounter("outbox_published_total", Map.of("event_type", row.eventType()), 1);
             } catch (Exception e) {
                 outbox.markAttempt(row.id());
@@ -160,7 +162,7 @@ public class CheckoutSagaService {
 
     @Scheduled(fixedDelay = 3000)
     public void reapTimedOutOrders() {
-        String cutoff = Instant.now().minusSeconds(config.paymentTimeoutSeconds).toString();
+        String cutoff = TimeUtil.formatIso(Instant.now().minusSeconds(config.paymentTimeoutSeconds));
         List<Map<String, Object>> stale = jdbc.queryForList(
                 "SELECT * FROM orders WHERE status = 'PENDING_PAYMENT' AND created_at <= ? LIMIT 100", cutoff);
         for (Map<String, Object> ord : stale) {

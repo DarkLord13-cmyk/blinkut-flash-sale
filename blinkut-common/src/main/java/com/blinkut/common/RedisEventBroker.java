@@ -98,11 +98,31 @@ public class RedisEventBroker {
 
     public Map<String, Object> stats(String streamName) {
         Long size = streamOps().size(streamName);
+        List<Map<String, Object>> groupList = new ArrayList<>();
+        try {
+            StreamInfo.XInfoGroups groups = streamOps().groups(streamName);
+            if (groups != null) {
+                for (StreamInfo.XInfoGroup g : groups) {
+                    Map<String, Object> gm = new LinkedHashMap<>();
+                    gm.put("consumer_group", g.groupName());
+                    gm.put("consumers", g.consumerCount());
+                    gm.put("pending", g.pendingCount());
+                    gm.put("last_delivered_id", g.lastDeliveredId());
+                    Object rawLag = g.getRaw().get("lag");
+                    long lag = rawLag instanceof Number n ? n.longValue()
+                            : (rawLag != null ? Long.parseLong(String.valueOf(rawLag)) : (g.pendingCount() == null ? 0L : g.pendingCount()));
+                    gm.put("lag", lag);
+                    groupList.add(gm);
+                }
+            }
+        } catch (Exception ignored) {
+            // Stream may not exist yet or group info unsupported in stub/Redis version
+        }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("stream", streamName);
         out.put("backend", "redis-streams");
         out.put("total_messages", size == null ? 0L : size);
-        out.put("groups", List.of());
+        out.put("groups", groupList);
         return out;
     }
 

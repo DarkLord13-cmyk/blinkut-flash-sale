@@ -38,17 +38,21 @@ public class GatewayController {
     private final AtomicInteger maxInflight;
     private final AtomicInteger inflight = new AtomicInteger(0);
 
-    // Circuit breaker for Inventory
+    // Circuit breaker for Inventory (single-probe HALF_OPEN)
     private volatile String breakerState = "CLOSED";
     private final AtomicInteger breakerFailures = new AtomicInteger(0);
+    private final AtomicBoolean halfOpenProbeInFlight = new AtomicBoolean(false);
     private volatile long breakerOpenedAt = 0;
 
-    // Virtual waiting room
+    // Virtual waiting room (bounded with TTL eviction to prevent memory growth)
+    private static final long WR_TICKET_TTL_MS = 10L * 60L * 1000L;
+    private static final int WR_MAX_TRACKED = 10_000;
     private final AtomicBoolean waitingRoomEnabled;
     private volatile int wrAdmitPerSec;
     private final ConcurrentLinkedQueue<String> wrQueue = new ConcurrentLinkedQueue<>();
     private final Set<String> wrAdmitted = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, Map<String, Object>> wrMeta = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Long> wrCreatedAtMs = new ConcurrentHashMap<>();
 
     public GatewayController(ServiceHttpClient http, BlinkutConfig config, RedMetrics metrics, JsonLogger logger) {
         this.http = http;
@@ -65,13 +69,26 @@ public class GatewayController {
 
     @Scheduled(fixedDelay = 200)
     public void admitWaitingRoom() {
+        long nowMs = System.currentTimeMillis();
         int batch = Math.max(1, (int) Math.ceil(wrAdmitPerSec / 5.0));
         for (int i = 0; i < batch; i++) {
             String tok = wrQueue.poll();
             if (tok == null) break;
             wrAdmitted.add(tok);
             Map<String, Object> m = wrMeta.get(tok);
-            if (m != null) m.put("admitted_at", Instant.now().toString());
+            if (m != null) m.put("admitted_at", TimeUtil.nowIso());
+        }
+        // Evict expired waiting-room tickets so maps stay bounded under sustained flash spikes
+        if (wrCreatedAtMs.size() > 0 && (wrCreatedAtMs.size() > WR_MAX_TRACKED || (nowMs % 5000) < 250)) {
+            long cutoff = nowMs - WR_TICKET_TTL_MS;
+            wrCreatedAtMs.entrySet().removeIf(e -> {
+                if (e.getValue() < cutoff) {
+                    wrMeta.remove(e.getKey());
+                    wrAdmitted.remove(e.getKey());
+                    return true;
+                }
+                return false;
+            });
         }
         metrics.setGauge("gateway_inflight_reserves", inflight.get(), Map.of());
         metrics.setGauge("gateway_waiting_room_depth", wrQueue.size(), Map.of());
@@ -90,25 +107,29 @@ public class GatewayController {
         return Math.max(1, (int) Math.ceil((1.0 - rlTokens) / Math.max(1.0, rlRps)));
     }
 
-    private boolean breakerCanPass() {
+    private synchronized boolean breakerCanPass() {
         if ("CLOSED".equals(breakerState)) return true;
         if ("OPEN".equals(breakerState)) {
             if (System.currentTimeMillis() - breakerOpenedAt >= config.circuitBreakerResetMs) {
                 breakerState = "HALF_OPEN";
+                halfOpenProbeInFlight.set(true);
                 return true;
             }
             return false;
         }
-        return true;
+        // HALF_OPEN: allow strictly one probe request at a time
+        return halfOpenProbeInFlight.compareAndSet(false, true);
     }
 
-    private void breakerOk() {
+    private synchronized void breakerOk() {
         breakerFailures.set(0);
+        halfOpenProbeInFlight.set(false);
         breakerState = "CLOSED";
     }
 
-    private void breakerFail() {
-        if (breakerFailures.incrementAndGet() >= config.circuitBreakerThreshold) {
+    private synchronized void breakerFail() {
+        halfOpenProbeInFlight.set(false);
+        if ("HALF_OPEN".equals(breakerState) || breakerFailures.incrementAndGet() >= config.circuitBreakerThreshold) {
             breakerState = "OPEN";
             breakerOpenedAt = System.currentTimeMillis();
         }
@@ -131,11 +152,12 @@ public class GatewayController {
     private String joinWaitingRoom(String userId, String productId) {
         String tok = "wr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         wrQueue.add(tok);
+        wrCreatedAtMs.put(tok, System.currentTimeMillis());
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("token", tok);
         m.put("user_id", userId);
         m.put("product_id", productId);
-        m.put("joined_at", Instant.now().toString());
+        m.put("joined_at", TimeUtil.nowIso());
         wrMeta.put(tok, m);
         return tok;
     }
