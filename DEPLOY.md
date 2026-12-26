@@ -54,6 +54,16 @@ GATEWAY_PORT=3000
 
 > **Startup note**: Make sure `inventory` deploys first (or finishes booting before traffic hits `checkout`/`catalog`) since it initializes the PostgreSQL schema (`SchemaInitializer`).
 
+### Per-Service Railway Config-as-Code (`deploy/railway/`)
+
+Avoid using a single shared root `railway.toml` across multiple services in the same repo — it applies to every service and overrides dashboard settings. Instead, point each service's **Settings → Config-as-code → Config File Path** to its own file:
+
+| Railway Service | Config File Path | Dockerfile |
+| --- | --- | --- |
+| `inventory` | `/deploy/railway/inventory.toml` | `Dockerfile` |
+| `gateway-edge` | `/deploy/railway/gateway-edge.toml` | `Dockerfile.group` |
+| `checkout-workers` | `/deploy/railway/checkout-workers.toml` | `Dockerfile.group` |
+
 ---
 
 ## Step 2 — Deploy Dashboard UI on Vercel
